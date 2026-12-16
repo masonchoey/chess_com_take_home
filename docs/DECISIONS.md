@@ -20,6 +20,29 @@ eight moves at once.
 line, so the check walks outward from it in four directions. The tests compare
 it with a separate brute-force scan of all 69 lines over 5,000 random games.
 
+**The computer searches with minimax and alpha-beta pruning.** Easy looks 2
+moves ahead, Medium 5 and Hard 9. The search deepens one move at a time and has a
+one second limit, so a slow machine gets the best move found so far instead of an
+error. In normal use the limit is never reached: in the benchmark on an Apple M3,
+Hard averaged 9 ms a move and took 74 ms at worst.
+
+**The score is kept up to date, not recounted.** The search tracks how many discs
+each side has in each of the 69 possible lines. Playing or undoing a disc updates
+only the lines through it. In a prototype this made a 9-move search about 15
+times faster than rescanning the board, and chose the same moves. The cost is a
+second, private form of the board inside the bot, which the tests check against a
+full recount.
+
+**Pruning is tested against plain minimax.** A wrong cut-off would not crash. It
+would only make the computer play slightly worse, which is hard to notice. So the
+tests check that both find the same score and the same best moves.
+
+**The computer moves in its own request.** The person's disc is saved and shown
+first, then the client asks for a reply. The same request covers the computer
+moving first, and a refresh or a lost reply while it is thinking. The cost is one
+more round trip. The server still chooses the move, and neither side can take the
+other's turn.
+
 **Few dependencies.** The API uses Go's own router and one library, the
 PostgreSQL driver. Migrations are a short function that runs SQL files at
 startup under a lock, so two replicas can start together. A larger project
@@ -33,8 +56,6 @@ deployment would use a managed secret and a managed database.
 
 ## Left out
 
-- **A computer opponent:** planned as its own piece of work, after the two-player
-  game.
 - **Online play:** needs identity, invites, live updates and reconnects, which
   would have taken time from the core game.
 - **Accounts, ratings and chat:** not needed to play.
@@ -44,7 +65,8 @@ deployment would use a managed secret and a managed database.
 
 1. Undo, and stepping back through a finished game. The stored moves already
    support both.
-2. A minimax computer opponent. The rules package is separate from HTTP and SQL,
-   so a search can call it directly.
+2. A stronger Hard. There is plenty of time left in the one second limit for a
+   deeper search, and remembering positions already seen would stretch it further.
 3. Online play by sharing a link, with a token for each player.
 4. Continuous integration running both test suites.
+5. Rate limits on the computer's moves, the one request that uses real CPU time.

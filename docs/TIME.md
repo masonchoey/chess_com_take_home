@@ -7,6 +7,7 @@
 | Planning and reviewing the plan | ? |
 | Rules, database and API | ? |
 | Frontend and design | ? |
+| Computer opponent | ? |
 | Docker and Kubernetes | ? |
 | Testing and review | ? |
 | Documentation | ? |

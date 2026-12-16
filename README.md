@@ -1,6 +1,7 @@
 # Connect 4
 
-Connect 4 in the browser, for two players sharing a screen.
+Connect 4 in the browser, for two players sharing a screen or one player against
+the computer.
 
 ![A game in progress](docs/screenshot.png)
 
@@ -33,11 +34,12 @@ Open http://localhost:8081.
 ## Tests
 
 ```
-make test   # rules and API, against a throwaway PostgreSQL
-make e2e    # browser tests against the full stack
+make test    # rules, computer player and API, against a throwaway PostgreSQL
+make e2e     # browser tests against the full stack
+make bench   # time per move for each difficulty
 ```
 
-Both need only Docker.
+All three need only Docker.
 
 ## How it fits together
 
@@ -48,6 +50,7 @@ Browser (Vue) ──> web (nginx: static files, proxies /api) ──> api (Go) �
 | Path | What it does |
 |---|---|
 | `api/internal/game` | The rules. No HTTP, SQL or clock |
+| `api/internal/bot` | The computer player. Depends only on the rules |
 | `api/internal/store` | Saves moves and applies them one at a time |
 | `api/internal/httpapi` | JSON over HTTP |
 | `web/` | Vue app. Draws what the server returns |
@@ -59,9 +62,14 @@ The main choices and their costs are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 | Request | Body | Purpose |
 |---|---|---|
-| `POST /api/games` | | Start a game |
+| `POST /api/games` | `{}` for two players, or the settings below | Start a game |
 | `GET /api/games/{id}` | | Load a game |
 | `POST /api/games/{id}/moves` | `{"column": 3, "expectedMoveCount": 6}` | Play a disc |
+| `POST /api/games/{id}/computer-move` | `{"expectedMoveCount": 7}` | Ask the computer to move |
+
+To play the computer, start with
+`{"mode": "computer", "difficulty": "hard", "humanPlayer": "yellow"}`. Red always
+moves first.
 
 Each returns the whole game. Columns run from 0 to 6, and row 0 is the bottom.
 Errors look like `{"error": {"code": "COLUMN_FULL", "message": "..."}}`.
