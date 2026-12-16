@@ -26,7 +26,7 @@ const (
 )
 
 // depths is how many moves ahead each difficulty looks.
-var depths = map[Difficulty]int{Easy: 2, Medium: 5, Hard: 9}
+var depths = map[Difficulty]int{Easy: 1, Medium: 4, Hard: 9}
 
 func (d Difficulty) Valid() bool {
 	return depths[d] > 0

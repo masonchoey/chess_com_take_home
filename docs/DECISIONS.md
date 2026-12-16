@@ -20,8 +20,9 @@ eight moves at once.
 line, so the check walks outward from it in four directions. The tests compare
 it with a separate brute-force scan of all 69 lines over 5,000 random games.
 
-**The computer searches with minimax and alpha-beta pruning.** Easy looks 2
-moves ahead, Medium 5 and Hard 9. The search deepens one move at a time and has a
+**The computer searches with minimax and alpha-beta pruning.** Easy looks 1
+move ahead, Medium 4 and Hard 9. Easy started at 2, which proved too strong when
+played by a person. Every level still takes a win and blocks an immediate loss. The search deepens one move at a time and has a
 one second limit, so a slow machine gets the best move found so far instead of an
 error. In normal use the limit is never reached: in the benchmark on an Apple M3,
 Hard averaged 9 ms a move and took 74 ms at worst.

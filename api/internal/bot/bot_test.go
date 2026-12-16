@@ -335,7 +335,7 @@ func TestAgainstRandomPlayer(t *testing.T) {
 		difficulty     Difficulty
 		games, maxLost int
 	}{
-		{Easy, 2000, 20}, // two moves ahead is not enough to be unbeatable
+		{Easy, 2000, 20}, // one move ahead is not enough to be unbeatable
 		{Medium, 2000, 0},
 		{Hard, 300, 0},
 	}
