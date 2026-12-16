@@ -1,4 +1,7 @@
-.PHONY: up down test e2e
+CLUSTER := connect4
+KUBECTL := kubectl --context kind-$(CLUSTER)
+
+.PHONY: up down test e2e k8s-up k8s-down
 
 up: ## Run the game on http://localhost:8080
 	docker compose up --build
@@ -12,3 +15,18 @@ test: ## Go format check, vet and tests, against a throwaway PostgreSQL
 e2e: ## Browser tests against the full stack
 	docker compose up --build --detach --wait
 	docker compose run --rm e2e
+
+k8s-up: ## Create a local kind cluster and run the game on http://localhost:8081
+	kind get clusters | grep -qx $(CLUSTER) || kind create cluster --name $(CLUSTER) --config k8s/kind.yaml
+	docker build -t connect4-api:local api
+	docker build -t connect4-web:local web
+	kind load docker-image connect4-api:local connect4-web:local --name $(CLUSTER)
+	$(KUBECTL) apply -k k8s
+	$(KUBECTL) -n connect4 rollout restart deployment/api deployment/web
+	$(KUBECTL) -n connect4 rollout status statefulset/db --timeout=180s
+	$(KUBECTL) -n connect4 rollout status deployment/api --timeout=180s
+	$(KUBECTL) -n connect4 rollout status deployment/web --timeout=180s
+	@echo "Connect 4 is running on http://localhost:8081"
+
+k8s-down: ## Delete the cluster and its data
+	kind delete cluster --name $(CLUSTER)

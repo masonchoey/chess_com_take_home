@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: connect4
+resources:
+  - namespace.yaml
+  - db.yaml
+  - api.yaml
+  - web.yaml
+secretGenerator:
+  # Local development only. A real deployment would use a managed secret.
+  - name: db
+    literals:
+      - POSTGRES_USER=connect4
+      - POSTGRES_PASSWORD=connect4
+      - POSTGRES_DB=connect4
+      - DATABASE_URL=postgres://connect4:connect4@db:5432/connect4
