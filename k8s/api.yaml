@@ -32,6 +32,11 @@ spec:
                 secretKeyRef: { name: db, key: DATABASE_URL }
           ports:
             - containerPort: 8080
+          # Keep serving until the Service has stopped sending traffic here.
+          # Otherwise moves made during a rollout can fail.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
           # The server starts listening only after it has reached the database,
           # which can take a while on a cold start.
           startupProbe:
