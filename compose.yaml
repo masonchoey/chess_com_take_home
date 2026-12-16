@@ -36,7 +36,7 @@ services:
       api: { condition: service_healthy }
     restart: unless-stopped
 
-  # The services below only run through `make test`.
+  # The services below only run through `make test` and `make e2e`.
   test-db:
     profiles: [test]
     image: postgres:17-alpine
@@ -57,6 +57,19 @@ services:
       - go-build:/root/.cache/go-build
     depends_on:
       test-db: { condition: service_healthy }
+
+  e2e:
+    profiles: [test]
+    image: mcr.microsoft.com/playwright:v1.66.0-noble # match web/package.json
+    working_dir: /web
+    command: sh -c 'npm ci && npx playwright test'
+    # Share web's network so the browser can use localhost. Chromium tries
+    # HTTPS for other plain-HTTP hostnames.
+    network_mode: service:web
+    volumes:
+      - ./web:/web
+      - /web/node_modules # keep Linux packages out of the working copy
+    depends_on: [web]
 
 volumes:
   db-data:

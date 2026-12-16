@@ -1,0 +1,72 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const column = (page: Page, n: number) => page.getByRole('button', { name: `Column ${n},` })
+const headline = (page: Page) => page.getByRole('heading', { level: 1 })
+
+/** Plays columns (1-7) in turn, waiting for the server to accept each one. */
+async function play(page: Page, columns: number[]) {
+  for (const n of columns) {
+    const accepted = page.waitForResponse((r) => r.url().endsWith('/moves') && r.ok())
+    await column(page, n).click()
+    await accepted
+  }
+}
+
+test('two players play, refresh, win and play again', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await expect(headline(page)).toHaveText("Red's turn")
+
+  await play(page, [4, 5, 4])
+  await expect(headline(page)).toHaveText("Yellow's turn")
+
+  await page.reload()
+  await expect(headline(page)).toHaveText("Yellow's turn")
+  await expect(column(page, 4)).toHaveAccessibleName('Column 4, from the bottom: red, red')
+
+  // Leaving through the menu keeps the game, too.
+  await page.getByRole('link', { name: 'Menu' }).click()
+  await page.getByRole('link', { name: 'Continue last game' }).click()
+
+  await play(page, [5, 4, 5, 4])
+  await expect(headline(page)).toHaveText('Red wins')
+  await expect(column(page, 1)).toHaveAttribute('aria-disabled', 'true')
+
+  await page.getByRole('button', { name: 'Play again' }).click()
+  await expect(headline(page)).toHaveText("Red's turn")
+  await expect(column(page, 4)).toHaveAccessibleName('Column 4, empty')
+})
+
+test('a failed move can be retried without playing twice', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await expect(headline(page)).toHaveText("Red's turn")
+
+  // The server accepts the move, but the reply never arrives.
+  await page.route('**/moves', async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
+  await column(page, 1).click()
+  await expect(page.getByRole('alert')).toContainText("Can't reach the game server.")
+
+  await page.unroute('**/moves')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(headline(page)).toHaveText("Yellow's turn")
+  await expect(column(page, 1)).toHaveAccessibleName('Column 1, from the bottom: red')
+})
+
+test('the board can be played with the keyboard', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await column(page, 1).focus()
+  await page.keyboard.press('ArrowLeft') // wraps round to the last column
+  await page.keyboard.press('Enter')
+  await expect(column(page, 7)).toHaveAccessibleName('Column 7, from the bottom: red')
+  await expect(column(page, 7)).toBeFocused()
+})
+
+test('an unknown game has its own page', async ({ page }) => {
+  await page.goto('/g/00000000-0000-0000-0000-000000000000')
+  await expect(headline(page)).toHaveText('Game not found')
+})
