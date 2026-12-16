@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { createGame, type ApiError, type Game, type Player } from '../api'
+import { createGame, isComputersTurn, settingsOf, type ApiError, type Player } from '../api'
 import GameBoard from '../components/GameBoard.vue'
 import GameDisc from '../components/GameDisc.vue'
 import { useGame } from '../useGame'
@@ -12,29 +12,38 @@ const { game, busy, notFound, failure, load, drop } = useGame(props.id)
 onMounted(load)
 
 const players: Player[] = ['red', 'yellow']
-const names: Record<Player, string> = { red: 'Red', yellow: 'Yellow' }
+const colours: Record<Player, string> = { red: 'Red', yellow: 'Yellow' }
+
+/** Players go by colour, or by "You" and "Computer" when only one is a person. */
+function nameOf(player: Player) {
+  if (game.value?.mode !== 'computer') return colours[player]
+  return player === game.value.humanPlayer ? 'You' : 'Computer'
+}
+
+const thinking = computed(() => !!game.value && isComputersTurn(game.value))
 
 const headline = computed(() => {
   const g = game.value
   if (!g) return ''
-  if (g.winner) return `${names[g.winner]} wins`
+  if (g.winner) return nameOf(g.winner) === 'You' ? 'You win' : `${nameOf(g.winner)} wins`
   if (g.status === 'draw') return "It's a draw"
-  return `${names[g.currentPlayer!]}'s turn`
+  if (g.mode === 'computer') return thinking.value ? 'Thinking…' : 'Your turn'
+  return `${nameOf(g.currentPlayer!)}'s turn`
 })
 
 // Screen readers hear the move as well as what happens next.
 const announcement = computed(() => {
   const last = game.value?.lastMove
-  return last
-    ? `${names[last.player]} played column ${last.column + 1}. ${headline.value}.`
-    : headline.value
+  const next = thinking.value ? 'Computer is thinking' : headline.value
+  return last ? `${nameOf(last.player)} played column ${last.column + 1}. ${next}.` : next
 })
 
 const restartError = ref('')
 async function playAgain() {
+  if (!game.value) return
   restartError.value = ''
   try {
-    const next: Game = await createGame()
+    const next = await createGame(settingsOf(game.value))
     await router.push(`/g/${next.id}`)
   } catch (e) {
     restartError.value = (e as ApiError).message
@@ -56,7 +65,7 @@ async function playAgain() {
       :winning-cells="game.winningCells"
       :last-move="game.lastMove"
       :move-count="game.moveCount"
-      :active-player="game.currentPlayer"
+      :active-player="thinking ? null : game.currentPlayer"
       :busy="busy"
       @drop="drop"
     />
@@ -72,7 +81,10 @@ async function playAgain() {
           :class="{ active: player === (game.currentPlayer ?? game.winner) }"
         >
           <svg viewBox="-44 -44 88 88" aria-hidden="true"><GameDisc :player="player" /></svg>
-          <span>{{ names[player] }}</span>
+          <span>{{ nameOf(player) }}</span>
+          <span v-if="game.mode === 'computer' && player !== game.humanPlayer" class="difficulty">
+            {{ game.difficulty }}
+          </span>
         </li>
       </ul>
 
@@ -120,7 +132,7 @@ async function playAgain() {
   gap: 1.5rem;
 }
 .panel h1 {
-  font-size: 2.3rem;
+  font-size: 2.2rem;
   white-space: nowrap;
   font-weight: 800;
 }
@@ -152,6 +164,16 @@ h1.yellow {
 .players li.active {
   background: var(--surface);
   color: var(--text);
+}
+.difficulty {
+  display: block;
+  margin-left: auto;
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.difficulty::first-letter {
+  text-transform: uppercase;
 }
 .players svg {
   width: 34px;

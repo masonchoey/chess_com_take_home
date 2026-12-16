@@ -8,7 +8,7 @@ const props = defineProps<{
   winningCells?: Game['winningCells']
   lastMove?: Game['lastMove']
   moveCount?: number
-  /** Who drops the next disc; null when the game is over. */
+  /** Whose disc a click would drop; null if it is not a person's turn. */
   activePlayer?: Player | null
   /** A move is being sent, so clicks are ignored for a moment. */
   busy?: boolean

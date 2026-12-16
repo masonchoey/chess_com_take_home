@@ -14,7 +14,7 @@ async function play(page: Page, columns: number[]) {
 
 test('two players play, refresh, win and play again', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await page.getByRole('button', { name: 'New game' }).click()
   await expect(headline(page)).toHaveText("Red's turn")
 
   await play(page, [4, 5, 4])
@@ -39,7 +39,7 @@ test('two players play, refresh, win and play again', async ({ page }) => {
 
 test('a failed move can be retried without playing twice', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await page.getByRole('button', { name: 'New game' }).click()
   await expect(headline(page)).toHaveText("Red's turn")
 
   // The server accepts the move, but the reply never arrives.
@@ -58,7 +58,7 @@ test('a failed move can be retried without playing twice', async ({ page }) => {
 
 test('the board can be played with the keyboard', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await page.getByRole('button', { name: 'New game' }).click()
   await column(page, 1).focus()
   await page.keyboard.press('ArrowLeft') // wraps round to the last column
   await page.keyboard.press('Enter')
@@ -68,7 +68,7 @@ test('the board can be played with the keyboard', async ({ page }) => {
 
 test('the hover preview and hand cursor stay put after a click', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'New game for two players' }).click()
+  await page.getByRole('button', { name: 'New game' }).click()
   const preview = page.locator('.landing')
 
   await play(page, [4])
@@ -95,4 +95,57 @@ test('the hover preview and hand cursor stay put after a click', async ({ page }
 test('an unknown game has its own page', async ({ page }) => {
   await page.goto('/g/00000000-0000-0000-0000-000000000000')
   await expect(headline(page)).toHaveText('Game not found')
+})
+
+test.describe('against the computer', () => {
+  async function start(page: Page, ...choices: string[]) {
+    await page.goto('/')
+    for (const choice of ['Computer', ...choices]) {
+      await page.getByText(choice, { exact: true }).click()
+    }
+    await page.getByRole('button', { name: 'New game' }).click()
+  }
+
+  test('it replies while input is locked', async ({ page }) => {
+    await start(page, 'Hard')
+    await expect(headline(page)).toHaveText('Your turn')
+
+    await column(page, 4).click()
+    await expect(headline(page)).toHaveText('Thinking…')
+    await expect(column(page, 1)).toHaveAttribute('aria-disabled', 'true')
+    await expect(column(page, 1)).toHaveCSS('cursor', 'default')
+    await expect(page.locator('.landing')).toHaveCount(0)
+
+    await expect(headline(page)).toHaveText('Your turn')
+    await expect(page.getByRole('status')).toContainText('Computer played column')
+    await expect(page.locator('.disc')).toHaveCount(2)
+    await expect(page.locator('.landing')).toHaveCount(1) // still under the pointer
+  })
+
+  test('it can go first', async ({ page }) => {
+    await start(page, 'Easy', 'Computer first')
+    await expect(headline(page)).toHaveText('Your turn')
+    await expect(column(page, 4)).toHaveAccessibleName('Column 4, from the bottom: red')
+  })
+
+  test('it carries on after a lost reply, and after a refresh', async ({ page }) => {
+    await start(page, 'Easy')
+    await expect(headline(page)).toHaveText('Your turn')
+    await page.route('**/computer-move', (route) => route.abort())
+
+    await column(page, 1).click()
+    await expect(page.getByRole('alert')).toContainText("Can't reach the game server.")
+    await page.unroute('**/computer-move')
+    await page.getByRole('button', { name: 'Retry' }).click()
+    await expect(headline(page)).toHaveText('Your turn')
+    await expect(page.locator('.disc')).toHaveCount(2)
+
+    await page.route('**/computer-move', (route) => route.abort())
+    await column(page, 7).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await page.unroute('**/computer-move')
+    await page.reload()
+    await expect(headline(page)).toHaveText('Your turn')
+    await expect(page.locator('.disc')).toHaveCount(4)
+  })
 })

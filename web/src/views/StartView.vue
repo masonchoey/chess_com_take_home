@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, createGame, fetchGame, type Player } from '../api'
+import { ApiError, createGame, fetchGame, type Difficulty, type Player } from '../api'
 import GameBoard from '../components/GameBoard.vue'
+import OptionPicker from '../components/OptionPicker.vue'
 import { lastGameId } from '../lastGame'
 
 const router = useRouter()
+const mode = ref<'human' | 'computer'>('human')
+const difficulty = ref<Difficulty>('medium')
+const humanPlayer = ref<Player>('red')
+
 const starting = ref(false)
 const error = ref('')
 const unfinished = ref<string | null>(null)
@@ -26,7 +31,11 @@ async function start() {
   starting.value = true
   error.value = ''
   try {
-    const game = await createGame()
+    const game = await createGame(
+      mode.value === 'human'
+        ? { mode: 'human' }
+        : { mode: 'computer', difficulty: difficulty.value, humanPlayer: humanPlayer.value },
+    )
     await router.push(`/g/${game.id}`)
   } catch (e) {
     error.value = `${(e as ApiError).message} Try again.`
@@ -45,8 +54,36 @@ async function start() {
         <RouterLink v-if="unfinished" class="button primary" :to="`/g/${unfinished}`">
           Continue last game
         </RouterLink>
-        <button class="button" :class="{ primary: !unfinished }" :disabled="starting" @click="start()">
-          New game for two players
+        <OptionPicker
+          v-model="mode"
+          label="Opponent"
+          :options="[
+            { value: 'human', label: 'Two players' },
+            { value: 'computer', label: 'Computer' },
+          ]"
+        />
+        <template v-if="mode === 'computer'">
+          <OptionPicker
+            v-model="difficulty"
+            label="Difficulty"
+            :options="[
+              { value: 'easy', label: 'Easy' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'hard', label: 'Hard' },
+            ]"
+          />
+          <!-- Red always starts, so going first means playing Red. -->
+          <OptionPicker
+            v-model="humanPlayer"
+            label="Who goes first"
+            :options="[
+              { value: 'red', label: 'You first' },
+              { value: 'yellow', label: 'Computer first' },
+            ]"
+          />
+        </template>
+        <button class="button" :class="{ primary: !unfinished }" :disabled="starting" @click="start">
+          New game
         </button>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </div>
