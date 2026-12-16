@@ -152,7 +152,7 @@ func (a *api) computerMove(ctx context.Context, id string, expectedMoves int) (s
 		return store.Record{}, err
 	}
 	slog.InfoContext(ctx, "computer moved", "difficulty", rec.Difficulty, "depth", move.Depth,
-		"nodes", move.Nodes, "ms", time.Since(start).Milliseconds())
+		"nodes", move.Nodes, "missed", move.Missed, "ms", time.Since(start).Milliseconds())
 	return a.store.Play(ctx, id, move.Column, expectedMoves, true)
 }
 

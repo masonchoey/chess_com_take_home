@@ -25,11 +25,22 @@ const (
 	Hard   Difficulty = "hard"
 )
 
-// depths is how many moves ahead each difficulty looks.
-var depths = map[Difficulty]int{Easy: 1, Medium: 4, Hard: 9}
+type level struct {
+	depth int // how many moves ahead to look
+	// missOneIn makes the computer beatable: it overlooks the opponent's
+	// winning threat one time in this many. Zero means never.
+	missOneIn int
+}
+
+var levels = map[Difficulty]level{
+	Easy:   {depth: 1, missOneIn: 3},
+	Medium: {depth: 4, missOneIn: 25},
+	Hard:   {depth: 9},
+}
 
 func (d Difficulty) Valid() bool {
-	return depths[d] > 0
+	_, ok := levels[d]
+	return ok
 }
 
 // thinkTime is a safety net for slow machines. Every difficulty normally
@@ -49,10 +60,16 @@ type Result struct {
 	// Score is from the point of view of the player to move.
 	Score int
 	Nodes uint64
+	// Missed is true if the computer overlooked a threat it should have
+	// blocked.
+	Missed bool
 }
 
-// Choose picks a move for the player whose turn it is. Equally good moves are
-// separated with rng, so a seeded source makes the choice repeatable.
+// Choose picks a move for the player whose turn it is: win now if possible,
+// otherwise stop the opponent winning next move, otherwise search.
+//
+// rng separates equally good moves and decides when to overlook a threat, so a
+// seeded source makes the choice repeatable.
 //
 // Running out of time is not an error: Choose returns the best move from the
 // last depth it completed. It fails only if the game is over or ctx is
@@ -61,18 +78,28 @@ func Choose(ctx context.Context, g game.Game, d Difficulty, rng *rand.Rand) (Res
 	if g.Status() != game.InProgress {
 		return Result{}, game.ErrGameOver
 	}
-	if !d.Valid() {
+	level, ok := levels[d]
+	if !ok {
 		return Result{}, errors.New("unknown difficulty: " + string(d))
 	}
 
 	pos := newPosition(g)
-	if col, ok := obviousMove(pos); ok {
+	if pos.moves == 0 {
+		return Result{Column: centreFirst[0]}, nil
+	}
+	if col, ok := winningColumn(pos, pos.turn); ok {
 		return Result{Column: col}, nil
+	}
+	if threat, ok := winningColumn(pos, 1-pos.turn); ok {
+		if level.missOneIn > 0 && rng.IntN(level.missOneIn) == 0 {
+			return overlook(pos, threat, rng), nil
+		}
+		return Result{Column: threat}, nil
 	}
 
 	limited, cancel := context.WithTimeout(ctx, thinkTime)
 	defer cancel()
-	result := deepen(limited, pos, depths[d], rng)
+	result := deepen(limited, pos, level.depth, rng)
 
 	// A cancelled request has nobody waiting for the answer. A deadline is
 	// different: the best move so far is still worth playing.
@@ -82,20 +109,39 @@ func Choose(ctx context.Context, g game.Game, d Difficulty, rng *rand.Rand) (Res
 	return result, nil
 }
 
-// obviousMove handles positions that need no search: open in the centre, win
-// now, or else stop the opponent from winning next move.
-func obviousMove(pos *position) (col int, ok bool) {
-	if pos.moves == 0 {
-		return centreFirst[0], true
-	}
-	for _, side := range [2]int{pos.turn, 1 - pos.turn} {
-		for _, col := range centreFirst {
-			if pos.open(col) && pos.wins(col, side) {
-				return col, true
-			}
+// winningColumn finds a column where side would win at once.
+func winningColumn(pos *position, side int) (col int, ok bool) {
+	for _, col := range centreFirst {
+		if pos.open(col) && pos.wins(col, side) {
+			return col, true
 		}
 	}
 	return 0, false
+}
+
+// overlook plays the best-looking move anywhere but the column that needs
+// blocking. It looks only one move ahead, because a deeper search would see the
+// threat again.
+func overlook(pos *position, threat int, rng *rand.Rand) Result {
+	s := &search{ctx: context.Background(), pos: pos}
+	score := -infinity
+	var best []int
+	for _, col := range centreFirst {
+		if col == threat || !pos.open(col) {
+			continue
+		}
+		value := s.try(col, 1, -infinity, infinity)
+		if value > score {
+			best, score = best[:0], value
+		}
+		if value == score {
+			best = append(best, col)
+		}
+	}
+	if len(best) == 0 {
+		return Result{Column: threat} // nowhere else to play
+	}
+	return Result{Column: best[rng.IntN(len(best))], Depth: 1, Score: score, Nodes: s.nodes, Missed: true}
 }
 
 // deepen searches one move ahead, then two, and so on. Each depth costs far

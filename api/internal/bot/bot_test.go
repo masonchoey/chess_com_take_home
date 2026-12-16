@@ -60,24 +60,24 @@ func TestTactics(t *testing.T) {
 		name    string
 		columns []int
 		want    []int
-		skip    Difficulty
+		levels  []Difficulty // all of them if left out
 	}{
 		{name: "opens in the centre", want: []int{3}},
 		{name: "takes a vertical win", columns: []int{0, 3, 0, 3, 1, 3, 6}, want: []int{3}},
 		{name: "takes a horizontal win through a gap", columns: []int{0, 0, 1, 1, 3, 3}, want: []int{2}},
-		{name: "blocks a vertical loss", columns: []int{3, 0, 3, 0, 3}, want: []int{3}},
-		{name: "blocks a diagonal loss", columns: []int{0, 1, 1, 2, 2, 3, 2, 3, 3, 6}, want: []int{3}},
+		{name: "blocks a vertical loss", columns: []int{3, 0, 3, 0, 3}, want: []int{3}, levels: []Difficulty{Hard}},
+		{name: "blocks a diagonal loss", columns: []int{0, 1, 1, 2, 2, 3, 2, 3, 3, 6}, want: []int{3}, levels: []Difficulty{Hard}},
 		{name: "wins rather than blocks", columns: []int{0, 3, 0, 3, 0, 3}, want: []int{0}},
 		// Red has two in the middle of the bottom row. Anywhere but next to
 		// them lets Red make three with both ends open. Seeing that takes a
-		// look at four moves, so Easy is allowed to miss it.
-		{name: "stops an open three", columns: []int{2, 2, 3}, want: []int{1, 4}, skip: Easy},
+		// look at four moves, which Easy does not take.
+		{name: "stops an open three", columns: []int{2, 2, 3}, want: []int{1, 4}, levels: []Difficulty{Medium, Hard}},
 	}
 	for _, tt := range tests {
-		for _, d := range difficulties {
-			if d == tt.skip {
-				continue
-			}
+		if tt.levels == nil {
+			tt.levels = difficulties
+		}
+		for _, d := range tt.levels {
 			t.Run(fmt.Sprint(tt.name, "/", d), func(t *testing.T) {
 				g := replay(t, tt.columns...)
 				for seed := range uint64(20) { // ties are broken at random
@@ -87,6 +87,39 @@ func TestTactics(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Each level must overlook a threat about as often as it is meant to. Medium
+// matters most here: its search would find the block again if it were allowed
+// to run.
+func TestOverlooksThreatsAtTheSetRate(t *testing.T) {
+	g := replay(t, 3, 0, 3, 0, 3) // Red wins in column 3 unless blocked
+	const tries = 20_000
+	for d, want := range map[Difficulty]float64{Easy: 1.0 / 3, Medium: 1.0 / 25, Hard: 0} {
+		rng := seeded(8)
+		missed := 0
+		for range tries {
+			res := choose(t, g, d, rng)
+			if res.Missed != (res.Column != 3) {
+				t.Fatalf("%s: %+v", d, res)
+			}
+			if res.Missed {
+				missed++
+			}
+		}
+		rate := float64(missed) / tries
+		t.Logf("%s missed %.1f%%", d, 100*rate)
+		if rate < want*0.9 || rate > want*1.1 {
+			t.Errorf("%s missed %.3f of threats, want about %.3f", d, rate, want)
+		}
+	}
+}
+
+func TestCannotOverlookTheOnlyColumn(t *testing.T) {
+	pos := newPosition(replay(t, drawn[:40]...)) // only column 6 is open
+	if res := overlook(pos, 6, seeded(1)); res.Column != 6 || res.Missed {
+		t.Errorf("result = %+v", res)
 	}
 }
 
@@ -335,8 +368,10 @@ func TestAgainstRandomPlayer(t *testing.T) {
 		difficulty     Difficulty
 		games, maxLost int
 	}{
-		{Easy, 2000, 20}, // one move ahead is not enough to be unbeatable
-		{Medium, 2000, 0},
+		// Easy and Medium overlook threats on purpose, so now and then even a
+		// random player gets lucky. Hard must never lose.
+		{Easy, 2000, 40},
+		{Medium, 2000, 10},
 		{Hard, 300, 0},
 	}
 	for _, tt := range tests {
@@ -368,7 +403,10 @@ func BenchmarkChoose(b *testing.B) {
 	var positions []game.Game
 	for len(positions) < 100 {
 		g := randomGame(1+rng.IntN(24), rng)
-		if _, obvious := obviousMove(newPosition(g)); !obvious {
+		pos := newPosition(g)
+		_, win := winningColumn(pos, pos.turn)
+		_, threat := winningColumn(pos, 1-pos.turn)
+		if !win && !threat { // keep only positions that need a search
 			positions = append(positions, g)
 		}
 	}
