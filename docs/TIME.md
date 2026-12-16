@@ -1,16 +1,9 @@
 # Time breakdown
 
-<!-- TODO before submitting: replace each ? with your own hours. -->
-
-| Part | Hours |
-|---|---|
-| Planning and reviewing the plan | ? |
-| Rules, database and API | ? |
-| Frontend and design | ? |
-| Computer opponent | ? |
-| Docker and Kubernetes | ? |
-| Testing and review | ? |
-| Documentation | ? |
-| **Total** | **?** |
+30 min: write a spec and acceptance criteria.
+60 min: game logic, tests, API and database.
+30 min: plan and add minimax bots.
+10 min: decisions note and time log.
+Total: 1 hr 45 min
 
 Built with Claude Code. The transcripts are in `transcripts/`.
