@@ -31,6 +31,30 @@ func (p Player) String() string {
 	}
 }
 
+// Opponent returns the other player.
+func (p Player) Opponent() Player {
+	switch p {
+	case Red:
+		return Yellow
+	case Yellow:
+		return Red
+	default:
+		return None
+	}
+}
+
+// ParsePlayer is the reverse of String. Anything unknown is None.
+func ParsePlayer(name string) Player {
+	switch name {
+	case "red":
+		return Red
+	case "yellow":
+		return Yellow
+	default:
+		return None
+	}
+}
+
 type Status string
 
 const (

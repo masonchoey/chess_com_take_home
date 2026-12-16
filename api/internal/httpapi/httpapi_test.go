@@ -53,7 +53,12 @@ func call(t *testing.T, h http.Handler, method, path, body string) (int, result)
 
 func newGame(t *testing.T, h http.Handler) string {
 	t.Helper()
-	status, res := call(t, h, "POST", "/api/games", "")
+	return newGameWith(t, h, `{}`)
+}
+
+func newGameWith(t *testing.T, h http.Handler, body string) string {
+	t.Helper()
+	status, res := call(t, h, "POST", "/api/games", body)
 	if status != http.StatusCreated {
 		t.Fatalf("create: status %d", status)
 	}
@@ -75,6 +80,10 @@ func play(t *testing.T, h http.Handler, path string, columns ...int) result {
 
 func move(col, expected int) string {
 	return fmt.Sprintf(`{"column":%d,"expectedMoveCount":%d}`, col, expected)
+}
+
+func expecting(moves int) string {
+	return fmt.Sprintf(`{"expectedMoveCount":%d}`, moves)
 }
 
 func TestPlayToAWinAndResume(t *testing.T) {
@@ -116,6 +125,13 @@ func TestErrors(t *testing.T) {
 		{"unknown game", "GET", unknown, "", 404, "GAME_NOT_FOUND"},
 		{"malformed id", "GET", "/api/games/nope", "", 404, "GAME_NOT_FOUND"},
 		{"move in unknown game", "POST", unknown + "/moves", move(0, 0), 404, "GAME_NOT_FOUND"},
+		{"unknown mode", "POST", "/api/games", `{"mode":"online"}`, 400, "INVALID_REQUEST"},
+		{"computer without settings", "POST", "/api/games", `{"mode":"computer"}`, 400, "INVALID_REQUEST"},
+		{"unknown difficulty", "POST", "/api/games", `{"mode":"computer","difficulty":"expert","humanPlayer":"red"}`, 400, "INVALID_REQUEST"},
+		{"settings without computer", "POST", "/api/games", `{"difficulty":"easy"}`, 400, "INVALID_REQUEST"},
+		{"computer move between two people", "POST", fresh + "/computer-move", expecting(0), 409, "WRONG_TURN"},
+		{"computer move in a finished game", "POST", over + "/computer-move", expecting(7), 409, "GAME_OVER"},
+		{"computer move without a count", "POST", fresh + "/computer-move", `{}`, 400, "INVALID_REQUEST"},
 		{"not JSON", "POST", fresh + "/moves", "{", 400, "INVALID_REQUEST"},
 		{"missing column", "POST", fresh + "/moves", `{"expectedMoveCount":0}`, 400, "INVALID_REQUEST"},
 		{"unknown field", "POST", fresh + "/moves", `{"column":1,"expectedMoveCount":0,"player":"red"}`, 400, "INVALID_REQUEST"},
@@ -160,5 +176,65 @@ func TestSimultaneousMovesOnlyOneSucceeds(t *testing.T) {
 	}
 	if _, res := call(t, h, "GET", path, ""); res.MoveCount != 1 {
 		t.Errorf("move count = %d, want 1", res.MoveCount)
+	}
+}
+
+func TestComputerRepliesToThePerson(t *testing.T) {
+	h := newServer(t)
+	path := newGameWith(t, h, `{"mode":"computer","difficulty":"easy","humanPlayer":"red"}`)
+
+	if status, res := call(t, h, "POST", path+"/computer-move", expecting(0)); status != 409 || res.Error.Code != "WRONG_TURN" {
+		t.Errorf("computer moving first: %d %s", status, res.Error.Code)
+	}
+	if res := play(t, h, path, 3); res.Mode != "computer" || *res.Difficulty != "easy" || *res.HumanPlayer != "red" {
+		t.Errorf("settings: %+v", res)
+	}
+	if status, res := call(t, h, "POST", path+"/moves", move(0, 1)); status != 409 || res.Error.Code != "WRONG_TURN" {
+		t.Errorf("person moving for the computer: %d %s", status, res.Error.Code)
+	}
+	status, res := call(t, h, "POST", path+"/computer-move", expecting(1))
+	if status != 200 || res.MoveCount != 2 || *res.LastMove.Player != "yellow" || *res.CurrentPlayer != "red" {
+		t.Errorf("computer's reply: %d %+v", status, res)
+	}
+}
+
+func TestComputerMovesFirst(t *testing.T) {
+	h := newServer(t)
+	path := newGameWith(t, h, `{"mode":"computer","difficulty":"hard","humanPlayer":"yellow"}`)
+
+	if status, res := call(t, h, "POST", path+"/moves", move(0, 0)); status != 409 || res.Error.Code != "WRONG_TURN" {
+		t.Errorf("person moving first: %d %s", status, res.Error.Code)
+	}
+	status, res := call(t, h, "POST", path+"/computer-move", expecting(0))
+	if status != 200 || *res.LastMove.Player != "red" || res.LastMove.Column != 3 || *res.CurrentPlayer != "yellow" {
+		t.Errorf("opening move: %d %+v", status, res)
+	}
+}
+
+func TestComputerAskedTwiceMovesOnce(t *testing.T) {
+	h := newServer(t)
+	path := newGameWith(t, h, `{"mode":"computer","difficulty":"medium","humanPlayer":"red"}`)
+	play(t, h, path, 3)
+
+	const requests = 6
+	statuses := make(chan int, requests)
+	var wg sync.WaitGroup
+	for range requests {
+		wg.Go(func() {
+			status, _ := call(t, h, "POST", path+"/computer-move", expecting(1))
+			statuses <- status
+		})
+	}
+	wg.Wait()
+	close(statuses)
+	count := map[int]int{}
+	for status := range statuses {
+		count[status]++
+	}
+	if count[200] != 1 || count[409] != requests-1 {
+		t.Errorf("statuses = %v", count)
+	}
+	if _, res := call(t, h, "GET", path, ""); res.MoveCount != 2 {
+		t.Errorf("move count = %d, want 2", res.MoveCount)
 	}
 }

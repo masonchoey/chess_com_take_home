@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"connect4/internal/bot"
 	"connect4/internal/game"
 	"connect4/internal/store"
 )
@@ -9,6 +10,9 @@ import (
 // "red", "yellow" or null. Row 0 is the bottom row.
 type gameResponse struct {
 	ID            string                        `json:"id"`
+	Mode          store.Mode                    `json:"mode"`
+	Difficulty    *bot.Difficulty               `json:"difficulty"`  // null between two people
+	HumanPlayer   *string                       `json:"humanPlayer"` // null between two people
 	Status        game.Status                   `json:"status"`
 	CurrentPlayer *string                       `json:"currentPlayer"`
 	Winner        *string                       `json:"winner"`
@@ -29,11 +33,16 @@ func toResponse(rec store.Record) gameResponse {
 	board := g.Board()
 	res := gameResponse{
 		ID:            rec.ID,
+		Mode:          rec.Mode,
+		HumanPlayer:   playerName(rec.HumanPlayer),
 		Status:        g.Status(),
 		CurrentPlayer: playerName(g.Turn()),
 		Winner:        playerName(g.Winner()),
 		MoveCount:     g.MoveCount(),
 		WinningCells:  [][2]int{},
+	}
+	if rec.Mode == store.Computer {
+		res.Difficulty = &rec.Difficulty
 	}
 	if last, ok := g.LastMove(); ok {
 		res.LastMove = &moveResponse{Row: last.Row, Column: last.Col, Player: playerName(board[last.Row][last.Col])}
