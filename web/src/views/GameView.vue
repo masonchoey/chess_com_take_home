@@ -30,8 +30,6 @@ const announcement = computed(() => {
     : headline.value
 })
 
-const activePlayer = computed(() => (busy.value ? null : (game.value?.currentPlayer ?? null)))
-
 const restartError = ref('')
 async function playAgain() {
   restartError.value = ''
@@ -58,7 +56,8 @@ async function playAgain() {
       :winning-cells="game.winningCells"
       :last-move="game.lastMove"
       :move-count="game.moveCount"
-      :active-player="activePlayer"
+      :active-player="game.currentPlayer"
+      :busy="busy"
       @drop="drop"
     />
 

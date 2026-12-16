@@ -66,6 +66,32 @@ test('the board can be played with the keyboard', async ({ page }) => {
   await expect(column(page, 7)).toBeFocused()
 })
 
+test('the hover preview and hand cursor stay put after a click', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New game for two players' }).click()
+  const preview = page.locator('.landing')
+
+  await play(page, [4])
+  await expect(preview).toHaveClass(/yellow/)
+
+  // Clicking a different column blurs the first one. Hold the reply back to
+  // check the moment while the move is being sent, too.
+  let reply = () => {}
+  const held = new Promise<void>((resolve) => (reply = resolve))
+  await page.route('**/moves', async (route) => {
+    await held
+    await route.continue()
+  })
+  await column(page, 5).click()
+  await expect(column(page, 5)).toHaveAttribute('aria-disabled', 'true')
+  await expect(column(page, 5)).toHaveCSS('cursor', 'pointer')
+  await expect(preview).toHaveClass(/yellow/)
+
+  reply()
+  await expect(headline(page)).toHaveText("Red's turn")
+  await expect(preview).toHaveClass(/red/)
+})
+
 test('an unknown game has its own page', async ({ page }) => {
   await page.goto('/g/00000000-0000-0000-0000-000000000000')
   await expect(headline(page)).toHaveText('Game not found')

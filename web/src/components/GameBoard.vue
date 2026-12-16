@@ -8,8 +8,10 @@ const props = defineProps<{
   winningCells?: Game['winningCells']
   lastMove?: Game['lastMove']
   moveCount?: number
-  /** Who drops next if a column is chosen now; null when input is locked. */
+  /** Who drops the next disc; null when the game is over. */
   activePlayer?: Player | null
+  /** A move is being sent, so clicks are ignored for a moment. */
+  busy?: boolean
   /** Draws the board only, without column buttons. */
   decorative?: boolean
 }>()
@@ -51,11 +53,19 @@ const aimed = ref<number | null>(null)
 const heights = computed(() =>
   Array.from({ length: COLS }, (_, column) => props.board.filter((row) => row[column]).length),
 )
-const canDrop = (column: number) => !!props.activePlayer && heights.value[column] < ROWS
+const isOpen = (column: number) => !!props.activePlayer && heights.value[column] < ROWS
+const canDrop = (column: number) => isOpen(column) && !props.busy
 
-// A hint only: the server decides where the disc really lands.
+// Clicking a column moves focus there, which blurs the column clicked before
+// it. That must not clear the aim at the column under the pointer.
+function stopAiming(column: number) {
+  if (aimed.value === column) aimed.value = null
+}
+
+// A hint only: the server decides where the disc really lands. It stays up
+// while a move is sent, so it does not flicker on every click.
 const preview = computed(() =>
-  aimed.value !== null && canDrop(aimed.value)
+  aimed.value !== null && isOpen(aimed.value)
     ? { column: aimed.value, row: heights.value[aimed.value], player: props.activePlayer! }
     : null,
 )
@@ -131,11 +141,12 @@ function moveFocus(from: number, step: number) {
         type="button"
         :aria-label="columnLabel(column)"
         :aria-disabled="!canDrop(column)"
+        :class="{ open: isOpen(column) }"
         @click="canDrop(column) && emit('drop', column)"
         @pointerenter="$event.pointerType === 'mouse' && (aimed = column)"
-        @pointerleave="aimed = null"
+        @pointerleave="stopAiming(column)"
         @focus="aimed = ($event.target as HTMLElement).matches(':focus-visible') ? column : aimed"
-        @blur="aimed = null"
+        @blur="stopAiming(column)"
         @keydown.left.prevent="moveFocus(column, -1)"
         @keydown.right.prevent="moveFocus(column, 1)"
       />
@@ -222,12 +233,12 @@ svg {
   border: 0;
   border-radius: 12px;
   background: none;
-  cursor: pointer;
+  cursor: default;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.columns button[aria-disabled='true'] {
-  cursor: default;
+.columns button.open {
+  cursor: pointer;
 }
 .columns button:focus-visible {
   outline-offset: -3px;
