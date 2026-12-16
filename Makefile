@@ -1,7 +1,7 @@
 CLUSTER := connect4
 KUBECTL := kubectl --context kind-$(CLUSTER)
 
-.PHONY: up down test e2e k8s-up k8s-down
+.PHONY: up down test bench e2e k8s-up k8s-down
 
 up: ## Run the game on http://localhost:8080
 	docker compose up --build
@@ -11,6 +11,9 @@ down: ## Stop it (saved games are kept)
 
 test: ## Go format check, vet and tests, against a throwaway PostgreSQL
 	docker compose run --rm api-test; status=$$?; docker compose rm -sf test-db; exit $$status
+
+bench: ## Time per move and positions per second for each bot difficulty
+	docker compose run --rm --no-deps api-test go test -run '^$$' -bench . ./internal/bot
 
 e2e: ## Browser tests against the full stack
 	docker compose up --build --detach --wait
